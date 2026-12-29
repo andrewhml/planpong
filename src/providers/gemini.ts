@@ -1,4 +1,5 @@
 import { execa } from "execa";
+import { z } from "zod";
 import {
   assertMutuallyExclusiveSessions,
   buildCatalog,
@@ -7,16 +8,75 @@ import {
 } from "./shared.js";
 import type {
   ModelCatalog,
+  ModelInfo,
   Provider,
   InvokeOptions,
   ProviderResponse,
   ProviderError,
 } from "./types.js";
 
-const MODELS = ["gemini-2.5-pro", "gemini-3-pro", "gemini-2.5-flash"];
+// Built-in fallback, snapshot of `gemini models -o json` taken 2026-12-29
+// with @google/gemini-cli 0.72.0. Used when live discovery fails.
+const MODELS = ["gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+
+const GeminiModelEntrySchema = z.object({
+  modelId: z.string().optional(),
+  id: z.string().optional(),
+});
+
+const GeminiCatalogSchema = z.array(GeminiModelEntrySchema);
+
+export type GeminiCatalogParse =
+  | { ok: true; models: ModelInfo[] }
+  | { ok: false; reason: string };
 
 /**
- * Build argv for `gemini -p`. Pure function — no I/O.
+ * Parse `gemini models -o json` stdout into selectable models. Filters out
+ * `"auto"` since planpong offers its own "CLI default" choice.
+ */
+export function parseGeminiCatalog(stdout: string): GeminiCatalogParse {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stdout);
+  } catch {
+    return { ok: false, reason: "output was not JSON" };
+  }
+  const parsed = GeminiCatalogSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, reason: "unrecognized catalog shape" };
+  }
+  const seen = new Set<string>();
+  const models: ModelInfo[] = [];
+  for (const entry of parsed.data) {
+    const id = (entry.modelId ?? entry.id ?? "").trim();
+    if (!id || id === "auto" || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, efforts: [] });
+  }
+  if (models.length === 0) {
+    return { ok: false, reason: "catalog listed no models" };
+  }
+  return { ok: true, models };
+}
+
+export interface GeminiHelpCapabilities {
+  /**
+   * `@google/gemini-cli` >= 0.72 supports UUID session resolution in
+   * `--resume <uuid>` alongside the `--session-id` flag. Older versions
+   * (such as 0.32) accepted only 1-based indices and `"latest"`.
+   */
+  supportsUuidResume: boolean;
+}
+
+/** Pure parse of `gemini --help` output. */
+export function parseGeminiHelp(helpText: string): GeminiHelpCapabilities {
+  return {
+    supportsUuidResume: /--session-id\b/.test(helpText),
+  };
+}
+
+/**
+ * Build argv for `gemini -p`. Pure function, no I/O.
  *
  * The `gemini` CLI's `-p/--prompt` flag requires a string value (the help text
  * is misleading on this point). Per the CLI source, stdin content is appended
@@ -26,31 +86,33 @@ const MODELS = ["gemini-2.5-pro", "gemini-3-pro", "gemini-2.5-flash"];
  * `--skip-trust` bypasses the "trusted folder" gate added in gemini CLI 0.32.
  * Without it, gemini exits 55 in any directory the user has not interactively
  * acknowledged as trusted, which would block planpong runs in fresh repos,
- * temp directories, and CI shells. The alternative escape hatch is the
- * `GEMINI_CLI_TRUST_WORKSPACE=true` env var; we prefer the explicit flag so
- * the contract is visible in process listings and not coupled to env state.
+ * temp directories, and CI shells.
  *
- * Session resumption is not supported in v1 — `gemini --resume` accepts
- * indices and `latest`, not UUIDs, so `newSessionId`/`resumeSessionId` are
- * silently ignored. See the design doc at docs/plans/gemini-and-init-wizard.md
- * (Future Work item #2) for the deferred follow-up.
+ * Session resumption: `gemini` generates its own `session_id` UUID on round 1
+ * (returned in `--output-format json`). When `resumeSessionId` is provided on
+ * subsequent rounds, `--resume <id>` resumes that session by UUID (supported
+ * in `@google/gemini-cli` 0.72+; guarded by `probeHelp()` during invoke so
+ * older CLIs never receive an unsupported UUID resume).
  */
 export function buildArgs(options: InvokeOptions): string[] {
   const args = ["-p", "", "--skip-trust", "--output-format", "json"];
   if (options.model) {
     args.push("-m", options.model);
   }
+  if (options.resumeSessionId) {
+    args.push("--resume", options.resumeSessionId);
+  }
   return args;
 }
 
 export type ExtractResult =
-  | { ok: true; text: string }
+  | { ok: true; text: string; sessionId?: string }
   | { ok: false; message: string; code?: number };
 
 /**
  * Parse gemini's `--output-format json` envelope. Pure function.
  *
- * Envelope shape (verified against @google/gemini-cli@0.32 src/output/json-formatter.ts):
+ * Envelope shape (verified against @google/gemini-cli 0.32 and 0.72):
  *   success: { session_id, response, stats }
  *   error:   { session_id, error: { type, message, code } }
  */
@@ -85,7 +147,15 @@ export function extractResponse(stdout: string): ExtractResult {
     return { ok: false, message, code };
   }
   if (typeof obj.response === "string") {
-    return { ok: true, text: obj.response };
+    const sessionId =
+      typeof obj.session_id === "string" && obj.session_id.length > 0
+        ? obj.session_id
+        : undefined;
+    return {
+      ok: true,
+      text: obj.response,
+      ...(sessionId ? { sessionId } : {}),
+    };
   }
   return {
     ok: false,
@@ -95,9 +165,9 @@ export function extractResponse(stdout: string): ExtractResult {
 }
 
 /**
- * Classify a gemini invocation failure. v1 always returns `fatal` — gemini
- * doesn't accept any structured-output flags so there is no capability axis
- * to downgrade along.
+ * Classify a gemini invocation failure. Always returns `fatal`: gemini CLI
+ * does not accept a structured-output schema flag, so there is no capability
+ * axis to downgrade along.
  */
 export function classifyError(
   evidence: string,
@@ -129,12 +199,12 @@ export function describeKnownGeminiError(evidence: string): string | null {
   return (
     `gemini CLI rejected this account (IneligibleTierError: ${code}).` +
     (reason ? ` Provider reason: ${reason}` : "") +
-    ` To keep reviewing now, set reviewer.provider to claude or codex.`
+    ` To keep reviewing now, set reviewer.provider to agy, claude, or codex.`
   );
 }
 
 export type GeminiResult =
-  | { ok: true; output: string }
+  | { ok: true; output: string; sessionId?: string }
   | { ok: false; error: ProviderError };
 
 /**
@@ -153,7 +223,13 @@ export function interpretGeminiResult(run: {
   let exitCode = run.exitCode;
   if (stdout.trim().length > 0) {
     const parsed = extractResponse(stdout);
-    if (parsed.ok) return { ok: true, output: parsed.text };
+    if (parsed.ok) {
+      return {
+        ok: true,
+        output: parsed.text,
+        ...(parsed.sessionId ? { sessionId: parsed.sessionId } : {}),
+      };
+    }
     exitCode = parsed.code ?? run.exitCode;
     // A real envelope error carries its own message; otherwise stdout was
     // not an envelope and its raw text is the evidence.
@@ -175,6 +251,21 @@ export function interpretGeminiResult(run: {
 
 export class GeminiProvider implements Provider {
   name = "gemini";
+  private helpCache: Promise<GeminiHelpCapabilities> | null = null;
+  private catalogCache: ModelCatalog | null = null;
+
+  private probeHelp(): Promise<GeminiHelpCapabilities> {
+    if (!this.helpCache) {
+      this.helpCache = execa("gemini", ["--help"], {
+        preferLocal: true,
+        timeout: 15_000,
+        reject: false,
+      })
+        .then((r) => parseGeminiHelp(`${r.stdout ?? ""}\n${r.stderr ?? ""}`))
+        .catch(() => parseGeminiHelp(""));
+    }
+    return this.helpCache;
+  }
 
   async invoke(
     prompt: string,
@@ -199,7 +290,17 @@ export class GeminiProvider implements Provider {
         exitCode: result.exitCode ?? 1,
       });
       if (interpreted.ok) {
-        return { ...interpreted, duration };
+        // Only advertise sessionId to the state machine when this gemini CLI
+        // version supports UUID resumption (verified via --session-id in help).
+        const canResume =
+          interpreted.sessionId !== undefined &&
+          (await this.probeHelp()).supportsUuidResume;
+        return {
+          ok: true,
+          output: interpreted.output,
+          duration,
+          ...(canResume ? { sessionId: interpreted.sessionId } : {}),
+        };
       }
       logClassificationFailure(
         this.name,
@@ -223,7 +324,7 @@ export class GeminiProvider implements Provider {
     try {
       const result = await execa("gemini", ["--version"], {
         preferLocal: true,
-        timeout: 5_000,
+        timeout: 15_000,
         reject: false,
       });
       return result.exitCode === 0;
@@ -233,16 +334,15 @@ export class GeminiProvider implements Provider {
   }
 
   /**
-   * Always returns false in v1. Gemini's CLI does not expose a `--json-schema`
-   * or `--output-schema` flag, so structured-output mode is unavailable. See
-   * Future Work item #1 in docs/plans/gemini-and-init-wizard.md.
+   * Always returns false: `@google/gemini-cli` (through 0.72) does not expose
+   * a `--json-schema` or `--output-schema` flag.
    */
   async checkStructuredOutputSupport(): Promise<boolean> {
     return false;
   }
 
   markNonCapable(): void {
-    // No-op for symmetry with the other providers; v1 is permanently non-capable.
+    // No-op for symmetry with the other providers.
   }
 
   getModels(): string[] {
@@ -253,11 +353,41 @@ export class GeminiProvider implements Provider {
     return ["default"];
   }
 
-  /** Static: gemini has no model listing command and no effort flag. */
   async getModelCatalog(): Promise<ModelCatalog> {
-    return buildCatalog(
+    if (this.catalogCache) return this.catalogCache;
+
+    let reason: string;
+    try {
+      const result = await execa("gemini", ["models", "-o", "json"], {
+        preferLocal: true,
+        timeout: 15_000,
+        reject: false,
+      });
+      if (result.exitCode === 0) {
+        const parsed = parseGeminiCatalog(result.stdout ?? "");
+        if (parsed.ok) {
+          this.catalogCache = buildCatalog("live", parsed.models);
+          return this.catalogCache;
+        }
+        reason = parsed.reason;
+      } else {
+        reason = result.timedOut
+          ? "timed out"
+          : result.exitCode === undefined
+            ? `could not run gemini${result.code ? ` (${result.code})` : ""}`
+            : `exit ${result.exitCode}`;
+      }
+    } catch (error) {
+      reason = error instanceof Error ? error.message : "could not run gemini";
+    }
+
+    this.catalogCache = buildCatalog(
       "static",
       MODELS.map((id) => ({ id, efforts: [] })),
+      {
+        note: `gemini model discovery failed (${reason}); showing built-in list`,
+      },
     );
+    return this.catalogCache;
   }
 }

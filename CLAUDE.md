@@ -16,7 +16,7 @@ src/
   mcp/            # MCP server (primary interface)
     server.ts      # Tool + prompt registration, server instructions
     tools/         # One file per MCP tool
-  providers/      # AI CLI wrappers (claude, codex)
+  providers/      # AI CLI wrappers (claude, codex, agy, gemini)
   prompts/        # Prompt templates for planner + reviewer
   schemas/        # Zod schemas (session, feedback, revision, config)
   config/         # Config loading (planpong.yaml discovery)
@@ -30,7 +30,7 @@ bin/
 
 - **MCP server is the primary interface.** Claude Code orchestrates the review loop via tool calls. CLI is kept for non-MCP tools.
 - **Step-by-step tools** over full-loop tools. Each MCP tool does one thing (start, get-feedback, revise, status). Claude controls the loop.
-- **Providers shell out to CLIs** (`claude -p`, `codex exec`). No API keys in planpong — uses the user's installed CLI auth.
+- **Providers shell out to CLIs** (`claude -p`, `codex exec`, `agy --output-format json`, `gemini -p`). No API keys in planpong: uses the user's installed CLI auth.
 - **Status line in plan file.** `**planpong:**` line is written/updated by the tools after each round, not by the planner model.
 
 ## Development
@@ -58,6 +58,8 @@ git push && git push --tags   # triggers .github/workflows/publish.yml → npm p
 - `claude -p` can exit with code 1 but still produce valid output on stdout. Always try to parse before checking exit code.
 - `CLAUDECODE` env var must be removed when spawning `claude -p` from inside Claude Code (see `providers/claude.ts:cleanEnv`).
 - `codex exec` writes output to a temp file to avoid parsing header/footer noise.
+- `agy` reads piped stdin automatically in headless mode when `-p`/`--print` is omitted, and emits `conversation_id` + `structured_output` under `--output-format json --json-schema <file>`.
+- `gemini` 0.72+ resolves UUID sessions via `--resume <id>` (detected via `--session-id` in `gemini --help`) and exposes `gemini models -o json`.
 
 ## Config
 

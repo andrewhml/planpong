@@ -38,12 +38,12 @@ export function registerReviewCommand(program: Command): void {
     .command("review")
     .description("Review an existing plan file through adversarial refinement")
     .argument("<plan-file>", "Path to the plan markdown file")
-    .option("--planner-provider <provider>", "Planner provider (claude, codex, gemini)")
+    .option("--planner-provider <provider>", "Planner provider (claude, codex, agy, gemini)")
     .option("--planner-model <model>", "Planner model override (see 'planpong config providers')")
     .option("--planner-effort <effort>", "Planner effort level (see 'planpong config providers')")
     .option(
       "--reviewer-provider <provider>",
-      "Reviewer provider (claude, codex, gemini)",
+      "Reviewer provider (claude, codex, agy, gemini)",
     )
     .option("--reviewer-model <model>", "Reviewer model override (see 'planpong config providers')")
     .option("--reviewer-effort <effort>", "Reviewer effort level (see 'planpong config providers')")

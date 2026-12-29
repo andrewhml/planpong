@@ -5,8 +5,8 @@ export interface InvokeOptions {
   timeout?: number;
   /**
    * JSON Schema to constrain model output. When set, providers pass this to
-   * their respective structured-output flags (`--json-schema` for claude,
-   * `--output-schema` for codex).
+   * their respective structured-output flags (`--json-schema` for claude and
+   * agy, `--output-schema` for codex).
    */
   jsonSchema?: Record<string, unknown>;
   /**
@@ -51,9 +51,9 @@ export interface ProviderError {
  * `sessionId` (success only): the canonical conversation ID the provider
  * used. For providers that accept an externally-generated UUID (claude),
  * this echoes the input; for providers that generate their own IDs
- * (codex), this is parsed from the provider's output. Caller persists
- * this and passes it as `resumeSessionId` on subsequent calls to keep
- * the same conversation thread.
+ * (codex, agy, gemini 0.72+), this is parsed from the provider's output.
+ * Caller persists this and passes it as `resumeSessionId` on subsequent
+ * calls to keep the same conversation thread.
  */
 export type ProviderResponse =
   | { ok: true; output: string; duration: number; sessionId?: string }

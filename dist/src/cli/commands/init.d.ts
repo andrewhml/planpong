@@ -82,9 +82,9 @@ export declare function readDiskSnapshot(cwd: string): {
     snapshot: DiskSnapshot;
 };
 /**
- * Pure formatter for the post-write summary. The auth reminder appears
- * whenever gemini is picked for any role; it is intentionally a static
- * message rather than a probe of auth state.
+ * Pure formatter for the post-write summary. Auth reminders appear whenever
+ * agy or gemini is picked for any role; they are intentionally static messages
+ * rather than probes of auth state.
  */
 export declare function formatPostWriteSummary(answers: WizardAnswers): string;
 /**

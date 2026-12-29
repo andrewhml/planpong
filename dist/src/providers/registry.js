@@ -1,14 +1,17 @@
+import { AgyProvider } from "./agy.js";
 import { ClaudeProvider } from "./claude.js";
 import { CodexProvider } from "./codex.js";
 import { GeminiProvider } from "./gemini.js";
 const ALL_PROVIDERS = [
     new ClaudeProvider(),
     new CodexProvider(),
+    new AgyProvider(),
     new GeminiProvider(),
 ];
 const INSTALL_HINTS = {
     claude: "Install Claude Code: npm install -g @anthropic-ai/claude-code (requires Anthropic API key or Max subscription)",
     codex: "Install Codex CLI: npm install -g @openai/codex (ChatGPT account or OpenAI API key)",
+    agy: "Install Antigravity CLI: https://antigravity.google, then run `agy login` to authenticate",
     gemini: "Install Gemini CLI: npm install -g @google/gemini-cli, then run `gemini` once to complete Google account auth before invoking planpong.",
 };
 export async function getAvailableProviders() {

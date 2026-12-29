@@ -1,6 +1,28 @@
-import type { ModelCatalog, Provider, InvokeOptions, ProviderResponse, ProviderError } from "./types.js";
+import type { ModelCatalog, ModelInfo, Provider, InvokeOptions, ProviderResponse, ProviderError } from "./types.js";
+export type GeminiCatalogParse = {
+    ok: true;
+    models: ModelInfo[];
+} | {
+    ok: false;
+    reason: string;
+};
 /**
- * Build argv for `gemini -p`. Pure function — no I/O.
+ * Parse `gemini models -o json` stdout into selectable models. Filters out
+ * `"auto"` since planpong offers its own "CLI default" choice.
+ */
+export declare function parseGeminiCatalog(stdout: string): GeminiCatalogParse;
+export interface GeminiHelpCapabilities {
+    /**
+     * `@google/gemini-cli` >= 0.72 supports UUID session resolution in
+     * `--resume <uuid>` alongside the `--session-id` flag. Older versions
+     * (such as 0.32) accepted only 1-based indices and `"latest"`.
+     */
+    supportsUuidResume: boolean;
+}
+/** Pure parse of `gemini --help` output. */
+export declare function parseGeminiHelp(helpText: string): GeminiHelpCapabilities;
+/**
+ * Build argv for `gemini -p`. Pure function, no I/O.
  *
  * The `gemini` CLI's `-p/--prompt` flag requires a string value (the help text
  * is misleading on this point). Per the CLI source, stdin content is appended
@@ -10,19 +32,19 @@ import type { ModelCatalog, Provider, InvokeOptions, ProviderResponse, ProviderE
  * `--skip-trust` bypasses the "trusted folder" gate added in gemini CLI 0.32.
  * Without it, gemini exits 55 in any directory the user has not interactively
  * acknowledged as trusted, which would block planpong runs in fresh repos,
- * temp directories, and CI shells. The alternative escape hatch is the
- * `GEMINI_CLI_TRUST_WORKSPACE=true` env var; we prefer the explicit flag so
- * the contract is visible in process listings and not coupled to env state.
+ * temp directories, and CI shells.
  *
- * Session resumption is not supported in v1 — `gemini --resume` accepts
- * indices and `latest`, not UUIDs, so `newSessionId`/`resumeSessionId` are
- * silently ignored. See the design doc at docs/plans/gemini-and-init-wizard.md
- * (Future Work item #2) for the deferred follow-up.
+ * Session resumption: `gemini` generates its own `session_id` UUID on round 1
+ * (returned in `--output-format json`). When `resumeSessionId` is provided on
+ * subsequent rounds, `--resume <id>` resumes that session by UUID (supported
+ * in `@google/gemini-cli` 0.72+; guarded by `probeHelp()` during invoke so
+ * older CLIs never receive an unsupported UUID resume).
  */
 export declare function buildArgs(options: InvokeOptions): string[];
 export type ExtractResult = {
     ok: true;
     text: string;
+    sessionId?: string;
 } | {
     ok: false;
     message: string;
@@ -31,15 +53,15 @@ export type ExtractResult = {
 /**
  * Parse gemini's `--output-format json` envelope. Pure function.
  *
- * Envelope shape (verified against @google/gemini-cli@0.32 src/output/json-formatter.ts):
+ * Envelope shape (verified against @google/gemini-cli 0.32 and 0.72):
  *   success: { session_id, response, stats }
  *   error:   { session_id, error: { type, message, code } }
  */
 export declare function extractResponse(stdout: string): ExtractResult;
 /**
- * Classify a gemini invocation failure. v1 always returns `fatal` — gemini
- * doesn't accept any structured-output flags so there is no capability axis
- * to downgrade along.
+ * Classify a gemini invocation failure. Always returns `fatal`: gemini CLI
+ * does not accept a structured-output schema flag, so there is no capability
+ * axis to downgrade along.
  */
 export declare function classifyError(evidence: string, exitCode: number, overrides?: {
     message?: string;
@@ -54,6 +76,7 @@ export declare function describeKnownGeminiError(evidence: string): string | nul
 export type GeminiResult = {
     ok: true;
     output: string;
+    sessionId?: string;
 } | {
     ok: false;
     error: ProviderError;
@@ -70,17 +93,18 @@ export declare function interpretGeminiResult(run: {
 }): GeminiResult;
 export declare class GeminiProvider implements Provider {
     name: string;
+    private helpCache;
+    private catalogCache;
+    private probeHelp;
     invoke(prompt: string, options: InvokeOptions): Promise<ProviderResponse>;
     isAvailable(): Promise<boolean>;
     /**
-     * Always returns false in v1. Gemini's CLI does not expose a `--json-schema`
-     * or `--output-schema` flag, so structured-output mode is unavailable. See
-     * Future Work item #1 in docs/plans/gemini-and-init-wizard.md.
+     * Always returns false: `@google/gemini-cli` (through 0.72) does not expose
+     * a `--json-schema` or `--output-schema` flag.
      */
     checkStructuredOutputSupport(): Promise<boolean>;
     markNonCapable(): void;
     getModels(): string[];
     getEffortLevels(): string[];
-    /** Static: gemini has no model listing command and no effort flag. */
     getModelCatalog(): Promise<ModelCatalog>;
 }

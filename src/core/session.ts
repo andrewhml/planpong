@@ -41,9 +41,9 @@ export function createSession(
 ): Session {
   const id = randomBytes(6).toString("hex");
   // Pre-generate a UUID for reviewer-session continuity. Used directly by
-  // claude (which accepts external UUIDs); for codex this is a placeholder
-  // that gets overwritten after the first invocation with the captured
-  // thread_id from codex's --json event stream.
+  // claude (which accepts external UUIDs); for codex, agy, and gemini this is
+  // a placeholder overwritten after the first invocation with the captured
+  // thread_id / conversation_id / session_id from the CLI JSON output.
   const reviewerSessionId = randomUUID();
   const session: Session = {
     id,

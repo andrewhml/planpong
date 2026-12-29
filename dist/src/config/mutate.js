@@ -7,10 +7,10 @@ import { DEFAULT_CONFIG } from "./defaults.js";
 import { findConfigPath } from "./loader.js";
 import { loadConfig } from "./loader.js";
 const KEY_METADATA = [
-    { key: "planner.provider", description: "AI provider for plan revisions", values: "claude | codex | gemini", default: "claude" },
+    { key: "planner.provider", description: "AI provider for plan revisions", values: "claude | codex | agy | gemini", default: "claude" },
     { key: "planner.model", description: "Model name for the planner", values: "string (provider-specific)", default: "(provider default)" },
     { key: "planner.effort", description: "Effort/quality level for the planner", values: "string (provider-specific)", default: "(provider default)" },
-    { key: "reviewer.provider", description: "AI provider for plan review", values: "claude | codex | gemini", default: "codex" },
+    { key: "reviewer.provider", description: "AI provider for plan review", values: "claude | codex | agy | gemini", default: "codex" },
     { key: "reviewer.model", description: "Model name for the reviewer", values: "string (provider-specific)", default: "(provider default)" },
     { key: "reviewer.effort", description: "Effort/quality level for the reviewer", values: "string (provider-specific)", default: "(provider default)" },
     { key: "plans_dir", description: "Directory for plan files", values: "path", default: "docs/plans" },

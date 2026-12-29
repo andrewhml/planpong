@@ -18,21 +18,21 @@ The planner model evaluates each piece of feedback independently — accepting, 
 
 You need at least **one AI CLI** installed and authenticated:
 
-- **Claude Code** — `npm install -g @anthropic-ai/claude-code` (Anthropic API key or Max subscription)
-- **Codex CLI** — `npm install -g @openai/codex` (ChatGPT account or OpenAI API key)
-- **Gemini CLI** — `npm install -g @google/gemini-cli` (Google account auth — run `gemini` once to authenticate)
+- **Claude Code:** `npm install -g @anthropic-ai/claude-code` (Anthropic API key or Max subscription)
+- **Codex CLI:** `npm install -g @openai/codex` (ChatGPT account or OpenAI API key)
+- **Antigravity CLI (`agy`):** https://antigravity.google (run `agy login` to authenticate; supports Gemini Neon, Helium, Carbon, Hydrogen, and third-party models)
+- **Gemini CLI:** `npm install -g @google/gemini-cli` (Google account auth; run `gemini` once to authenticate)
 
 If multiple are installed, planpong uses one for planning and a different one for reviewing (configurable). If only one is available, it auto-fallbacks to using that CLI for both roles.
 
-> **Note on gemini as reviewer:** the gemini CLI does not expose a stable session-resume mechanism, so reviewer rounds run without persistent context. Expect noticeably slower per-round wall time than claude or codex when gemini is the reviewer. The first time you load a config that selects gemini as reviewer, planpong prints a stderr warning.
->
-> **Gemini account support:** the gemini CLI now rejects some accounts (seen as `IneligibleTierError: UNSUPPORTED_CLIENT`). When that happens, planpong reports the CLI's own reason instead of a generic failure. Run `gemini` once by hand to see whether your account is accepted.
+> **Gemini account support:** `@google/gemini-cli` rejects some personal accounts (`IneligibleTierError: UNSUPPORTED_CLIENT`) and directs users to Antigravity. Use `provider: agy` for Antigravity CLI accounts; when `gemini` rejects an account, planpong reports the CLI's own reason directly.
 
 Verify your CLI works:
 
 ```sh
 claude --version   # or
 codex --version    # or
+agy --version      # or
 gemini --version
 ```
 
@@ -52,12 +52,16 @@ planpong init
 
 The wizard auto-detects which AI CLIs you have installed, lets you pick a planner + reviewer, and writes a working `planpong.yaml` for the current project. You can re-run it any time to tweak settings — only changed keys are written.
 
-## Setup (Claude Code MCP)
+## Setup (MCP: Claude Code or Antigravity CLI)
 
-Add planpong as an MCP server so Claude Code can use it as a native tool:
+Add planpong as an MCP server so your agent can call it as a native tool:
 
 ```sh
+# Claude Code
 claude mcp add planpong -- planpong-mcp
+
+# Antigravity CLI (agy)
+agy mcp add planpong -- planpong-mcp
 ```
 
 Allow the tools in your Claude Code settings (`.claude/settings.json`):
@@ -104,7 +108,7 @@ Optional. Run `planpong init` to generate this interactively, or create `planpon
 
 ```yaml
 planner:
-  provider: claude # claude, codex, or gemini
+  provider: claude # claude, codex, agy, or gemini
   model: opus # provider-specific; aliases or full IDs both work
   effort: high # claude: low | medium | high | xhigh | max
 reviewer:
@@ -122,6 +126,8 @@ planner_mode: inline # inline or external (see below)
 > - **Leave `model` and `effort` unset** to follow each CLI's own configured default (for codex, `~/.codex/config.toml`). This is the setting that never goes stale.
 > - **codex:** planpong reads the current model list and each model's effort levels from `codex debug models`, falling back to a built-in list if that fails. `ultra` works but lets the reviewer delegate to sub-agents, so it costs more time; planpong warns when you set it.
 > - **claude:** use the aliases (`fable`, `opus`, `sonnet`, `haiku`), which always point at the latest model. `effort` is passed as `claude --effort`.
+> - **agy:** planpong reads available models and effort levels from `agy models`, grouping effort variants (such as `gemini-4-neon-high` and `gemini-4-neon-xhigh`) under base slugs (`gemini-4-neon`) and passing `--model` + `--effort`, `--json-schema`, and `--resume` natively.
+> - **gemini:** planpong reads available models from `gemini models -o json` and uses UUID `--resume` on `@google/gemini-cli` 0.72+.
 >
 > Run `planpong config providers` to see the current lists, or `planpong init` for an interactive picker.
 
@@ -205,7 +211,7 @@ Session data is stored in `.planpong/sessions/` (add to `.gitignore`).
 
 **The planpong MCP server fails to connect.** Check which Node your MCP config launches; it may not be the one on your shell's PATH. Planpong needs Node 22.13 or newer, and on an older Node the server exits right away with `planpong requires Node >= 22.13.0; found <version> at <path>`. Claude Code shows that line in its MCP logs. Upgrade Node, or point the `command` in your MCP config at a newer `node`.
 
-**A review round fails with a provider error.** Planpong reports the CLI's own error text (for example a codex `401` or an unsupported model). Run the provider CLI directly to confirm (`codex exec`, `claude -p`, `gemini -p`), and check the provider's status page.
+**A review round fails with a provider error.** Planpong reports the CLI's own error text (for example a codex `401` or an unsupported model). Run the provider CLI directly to confirm (`codex exec`, `claude -p`, `agy --output-format json`, `gemini -p`), and check the provider's status page.
 
 ## Development
 

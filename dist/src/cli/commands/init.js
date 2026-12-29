@@ -19,6 +19,8 @@ export const CLI_DEFAULT = Symbol("cli-default");
  */
 export function effortLabel(level) {
     switch (level) {
+        case "none":
+            return "none (thinking disabled)";
         case "low":
             return "low (fastest, cheapest)";
         case "medium":
@@ -79,9 +81,6 @@ export function buildEffortChoices(catalog, model, providerChanged, diskEffort) 
     }
     return { choices, default: diskEffort, hint };
 }
-const GEMINI_REVIEWER_INLINE_WARNING = "warning: gemini reviewer rounds run without persistent session resumption.\n" +
-    "         expect noticeably slower per-round wall time than claude/codex.\n" +
-    "         tracked: see Future work in docs/plans/gemini-and-init-wizard.md";
 /**
  * Read the config file the writer will modify into a partial snapshot.
  * Resolves with findConfigPath (walks parent directories), the same lookup
@@ -97,14 +96,19 @@ export function readDiskSnapshot(cwd) {
     return { path, snapshot: parseYaml(raw) ?? {} };
 }
 /**
- * Pure formatter for the post-write summary. The auth reminder appears
- * whenever gemini is picked for any role; it is intentionally a static
- * message rather than a probe of auth state.
+ * Pure formatter for the post-write summary. Auth reminders appear whenever
+ * agy or gemini is picked for any role; they are intentionally static messages
+ * rather than probes of auth state.
  */
 export function formatPostWriteSummary(answers) {
     const lines = [];
     lines.push("");
     lines.push("Run 'planpong review <plan-file>' to start a review, or", "    'planpong plan <requirements>' to generate a new plan.");
+    if (answers.plannerProvider === "agy" ||
+        answers.reviewerProvider === "agy") {
+        lines.push("");
+        lines.push("Note: agy requires Antigravity CLI auth. Run `agy login` once", "      before invoking planpong if you haven't already.");
+    }
     if (answers.plannerProvider === "gemini" ||
         answers.reviewerProvider === "gemini") {
         lines.push("");
@@ -283,9 +287,6 @@ async function runWizard(cwd) {
         ],
         default: disk.human_in_loop ?? true,
     }));
-    if (reviewerProvider === "gemini") {
-        console.log("\n" + chalk.yellow(GEMINI_REVIEWER_INLINE_WARNING) + "\n");
-    }
     const answers = {
         plannerProvider,
         plannerModel: planner.model,
