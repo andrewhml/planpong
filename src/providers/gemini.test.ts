@@ -6,6 +6,8 @@ import {
   classifyError,
   describeKnownGeminiError,
   interpretGeminiResult,
+  parseGeminiCatalog,
+  parseGeminiHelp,
 } from "./gemini.js";
 import { readFileSync } from "node:fs";
 
@@ -31,13 +33,28 @@ describe("buildArgs", () => {
     ]);
   });
 
-  it("ignores newSessionId and resumeSessionId (v1: no resumption)", () => {
-    const args = buildArgs({
-      cwd: "/tmp",
-      newSessionId: "11111111-1111-1111-1111-111111111111",
-      resumeSessionId: "22222222-2222-2222-2222-222222222222",
-    });
-    expect(args).toEqual(["-p", "", "--skip-trust", "--output-format", "json"]);
+  it("ignores newSessionId and passes --resume when resumeSessionId is set", () => {
+    expect(
+      buildArgs({
+        cwd: "/tmp",
+        newSessionId: "11111111-1111-1111-1111-111111111111",
+      }),
+    ).toEqual(["-p", "", "--skip-trust", "--output-format", "json"]);
+
+    expect(
+      buildArgs({
+        cwd: "/tmp",
+        resumeSessionId: "22222222-2222-2222-2222-222222222222",
+      }),
+    ).toEqual([
+      "-p",
+      "",
+      "--skip-trust",
+      "--output-format",
+      "json",
+      "--resume",
+      "22222222-2222-2222-2222-222222222222",
+    ]);
   });
 
   it("ignores effort (gemini has no effort flag)", () => {
@@ -58,7 +75,7 @@ describe("buildArgs", () => {
 });
 
 describe("extractResponse", () => {
-  it("returns the response field on success", () => {
+  it("returns the response field and sessionId on success", () => {
     const stdout = JSON.stringify({
       session_id: "abc",
       response: "hello world",
@@ -67,6 +84,7 @@ describe("extractResponse", () => {
     expect(extractResponse(stdout)).toEqual({
       ok: true,
       text: "hello world",
+      sessionId: "abc",
     });
   });
 
@@ -125,11 +143,11 @@ describe("GeminiProvider", () => {
     expect(new GeminiProvider().name).toBe("gemini");
   });
 
-  it("getModels returns gemini-2.5-pro first as the wizard default", () => {
+  it("getModels returns gemini-2.5-pro first as the fallback default", () => {
     const models = new GeminiProvider().getModels();
     expect(models[0]).toBe("gemini-2.5-pro");
-    expect(models).toContain("gemini-3-pro");
-    expect(models).toContain("gemini-2.5-flash");
+    expect(models).toContain("gemini-3.5-flash");
+    expect(models).toContain("gemini-3.1-flash-lite");
   });
 
   it("getEffortLevels returns ['default'] (no native effort flag)", () => {
@@ -169,7 +187,7 @@ describe("describeKnownGeminiError", () => {
     expect(msg).toContain(
       "Provider reason: This client is no longer supported for Gemini Code Assist for individuals.",
     );
-    expect(msg).toContain("set reviewer.provider to claude or codex");
+    expect(msg).toContain("set reviewer.provider to agy, claude, or codex");
   });
 
   it("returns null for unrelated errors", () => {
@@ -200,8 +218,48 @@ describe("interpretGeminiResult", () => {
     expect(r.error.exitCode).toBe(429);
   });
 
-  it("successful envelope returns the response", () => {
+  it("successful envelope returns the response and sessionId", () => {
     const stdout = JSON.stringify({ session_id: "s", response: "hi" });
-    expect(interpretGeminiResult({ stdout, stderr: "", exitCode: 0 })).toEqual({ ok: true, output: "hi" });
+    expect(interpretGeminiResult({ stdout, stderr: "", exitCode: 0 })).toEqual({
+      ok: true,
+      output: "hi",
+      sessionId: "s",
+    });
+  });
+});
+
+describe("parseGeminiCatalog", () => {
+  it("parses captured gemini models -o json and omits auto", () => {
+    const parsed = parseGeminiCatalog(fixture("gemini-models.json"));
+    expect(parsed).toEqual({
+      ok: true,
+      models: [
+        { id: "gemini-2.5-pro", efforts: [] },
+        { id: "gemini-3.5-flash", efforts: [] },
+        { id: "gemini-3.1-flash-lite", efforts: [] },
+      ],
+    });
+  });
+
+  it("rejects non-JSON and empty catalogs", () => {
+    expect(parseGeminiCatalog("bad")).toEqual({
+      ok: false,
+      reason: "output was not JSON",
+    });
+    expect(parseGeminiCatalog(JSON.stringify([{ modelId: "auto" }]))).toEqual({
+      ok: false,
+      reason: "catalog listed no models",
+    });
+  });
+});
+
+describe("parseGeminiHelp", () => {
+  it("detects --session-id support", () => {
+    expect(parseGeminiHelp("  --session-id  Start a new session")).toEqual({
+      supportsUuidResume: true,
+    });
+    expect(parseGeminiHelp("  --resume  Resume a session")).toEqual({
+      supportsUuidResume: false,
+    });
   });
 });

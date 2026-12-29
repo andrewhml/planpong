@@ -860,15 +860,18 @@ export async function runReviewRound(
   // "what changed" content for the resumed reviewer session.
   writeRoundPlanSnapshot(cwd, session.id, round, planContent);
 
-  // Reviewer-side persistent sessions. Both claude and codex support this:
+  // Reviewer-side persistent sessions across providers:
   //   - claude: we generate the UUID and pass it via --session-id (first)
   //     or --resume (subsequent).
   //   - codex: codex generates its own thread_id; we capture it from the
-  //     `--json` event stream and pass it via `codex exec resume <id>`
-  //     on subsequent calls.
-  // The canonical reviewer session ID is `session.reviewerSessionId` — for
-  // claude this is the pre-generated UUID; for codex it's overwritten
-  // after the first call with the captured thread_id.
+  //     `--json` event stream and pass it via `codex exec resume <id>`.
+  //   - agy: agy generates its own conversation_id; we capture it from
+  //     `--output-format json` and pass it via `--resume <id>`.
+  //   - gemini: modern gemini CLI (0.72+) generates a session_id UUID in
+  //     `--output-format json` and resolves it via `--resume <id>`.
+  // The canonical reviewer session ID is `session.reviewerSessionId`: for
+  // claude this is the pre-generated UUID; for self-generating providers it
+  // is overwritten after the first call with the captured ID.
   const reviewerSessionInited = session.reviewerSessionInitialized === true;
   const isResumedReviewerSession = reviewerSessionInited;
   const priorPlanContent = isResumedReviewerSession

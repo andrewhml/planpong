@@ -24,6 +24,7 @@ const warn = (key: string, value: string, provider: string | undefined, pinnedMo
 describe("getUnknownValueWarning", () => {
   it("returns null for a known provider", async () => {
     expect(await warn("planner.provider", "claude", undefined)).toBeNull();
+    expect(await warn("reviewer.provider", "agy", undefined)).toBeNull();
     expect(await warn("reviewer.provider", "gemini", undefined)).toBeNull();
   });
 

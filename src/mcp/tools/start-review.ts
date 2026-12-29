@@ -91,7 +91,12 @@ export function registerStartReview(server: McpServer): void {
               text: JSON.stringify({
                 error:
                   "No AI providers found. Planpong needs at least one CLI installed.",
-                install: [getInstallHint("claude"), getInstallHint("codex")],
+                install: [
+                  getInstallHint("claude"),
+                  getInstallHint("codex"),
+                  getInstallHint("agy"),
+                  getInstallHint("gemini"),
+                ],
               }),
             },
           ],

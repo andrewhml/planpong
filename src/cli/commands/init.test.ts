@@ -214,6 +214,15 @@ describe("formatPostWriteSummary", () => {
     humanInLoop: true,
   };
 
+  it("includes the agy auth reminder when agy is picked", () => {
+    const out = formatPostWriteSummary({
+      ...baseAnswers,
+      reviewerProvider: "agy",
+    });
+    expect(out).toMatch(/agy requires Antigravity CLI auth/);
+    expect(out).not.toMatch(/gemini requires Google account auth/);
+  });
+
   it("includes the gemini auth reminder when gemini is picked as planner", () => {
     const out = formatPostWriteSummary({
       ...baseAnswers,
@@ -256,7 +265,8 @@ describe("isInteractiveTty", () => {
 });
 
 describe("effortLabel", () => {
-  it("returns descriptive labels for codex effort levels", () => {
+  it("returns descriptive labels for effort levels", () => {
+    expect(effortLabel("none")).toMatch(/disabled/);
     expect(effortLabel("low")).toMatch(/fastest|cheap/);
     expect(effortLabel("high")).toMatch(/recommended/);
     expect(effortLabel("xhigh")).toMatch(/thorough/);
